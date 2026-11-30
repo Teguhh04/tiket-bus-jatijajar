@@ -106,9 +106,24 @@ $result = DB::transaction(function () use (
     $transactionId,
     $paymentType
 ) {
+    try {
     $booking = Booking::where('ticket_code', $orderId)
         ->lockForUpdate()
         ->first();
+
+} catch (\Throwable $dbError) {
+    error_log('MIDTRANS BOOKING QUERY FAILED: ' . json_encode([
+        'message' => $dbError->getMessage(),
+        'code' => $dbError->getCode(),
+        'file' => $dbError->getFile(),
+        'line' => $dbError->getLine(),
+        'previous' => $dbError->getPrevious()
+            ? $dbError->getPrevious()->getMessage()
+            : null,
+    ]));
+
+    throw $dbError;
+}
 
     if (!$booking) {
         return 'not_found';
