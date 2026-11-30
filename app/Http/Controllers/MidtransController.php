@@ -160,13 +160,28 @@ $result = DB::transaction(function () use (
     if ($booking->status === 'dibatalkan') {
     
     try {
+    try {
     $booking->update([
+        'status' => 'lunas',
         'payment_status' => 'paid',
-        'paid_at' => $booking->paid_at ?? now(),
-        'midtrans_transaction_id' =>
-            $booking->midtrans_transaction_id ?? $transactionId,
+        'paid_at' => now(),
+        'midtrans_transaction_id' => $transactionId,
         'payment_method' => $paymentType ?: ($booking->payment_method ?? 'Midtrans'),
     ]);
+} catch (\Throwable $dbError) {
+    error_log('MIDTRANS PENDING BOOKING UPDATE FAILED: ' . json_encode([
+        'message' => $dbError->getMessage(),
+        'code' => $dbError->getCode(),
+        'previous' => $dbError->getPrevious()
+            ? $dbError->getPrevious()->getMessage()
+            : null,
+        'order_id' => $orderId,
+        'booking_id' => $booking->id,
+        'booking_status' => $booking->status,
+    ]));
+
+    throw $dbError;
+}
 } catch (\Throwable $dbError) {
     error_log('MIDTRANS CANCELLED BOOKING UPDATE FAILED: ' . json_encode([
         'message' => $dbError->getMessage(),
