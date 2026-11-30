@@ -98,6 +98,14 @@ public function notification()
                 'message' => 'Transaction not paid'
             ], 200);
         }
+    
+    DB::connection()->beforeExecuting(
+    function ($query, $bindings, $connection) {
+        error_log(
+            'MIDTRANS SQL TRACE: ' . $query
+        );
+    }
+);
 
        
 $result = DB::transaction(function () use (
