@@ -119,7 +119,22 @@ $result = DB::transaction(function () use (
         ->lockForUpdate()
         ->first();
 
-} catch (\Throwable $dbError) {
+    error_log('MIDTRANS BOOKING QUERY SUCCESS');
+
+} catch (\Illuminate\Database\QueryException $e) {
+    error_log('MIDTRANS BOOKING QUERY FAILED: ' . json_encode([
+        'message' => $e->getMessage(),
+        'sql' => $e->getSql(),
+        'bindings' => $e->getBindings(),
+        'previous' => $e->getPrevious()
+            ? $e->getPrevious()->getMessage()
+            : null,
+    ]));
+
+    throw $e;
+}
+
+    catch (\Throwable $dbError) {
     error_log('MIDTRANS BOOKING QUERY FAILED: ' . json_encode([
         'message' => $dbError->getMessage(),
         'code' => $dbError->getCode(),
