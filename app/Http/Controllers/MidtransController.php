@@ -168,6 +168,19 @@ $result = DB::transaction(function () use (
     if ($booking->status === 'dibatalkan') {
     
     try {
+    DB::select('SELECT 1 AS diagnostic_check');
+
+    error_log('MIDTRANS DB CHECK: TRANSACTION HEALTHY');
+
+} catch (\Throwable $dbError) {
+    error_log('MIDTRANS DB CHECK FAILED: ' . json_encode([
+        'message' => $dbError->getMessage(),
+        'code' => $dbError->getCode(),
+    ]));
+
+    throw $dbError;
+}
+
     try {
     $booking->update([
         'status' => 'lunas',
@@ -190,7 +203,7 @@ $result = DB::transaction(function () use (
 
     throw $dbError;
 }
-} catch (\Throwable $dbError) {
+catch (\Throwable $dbError) {
     error_log('MIDTRANS CANCELLED BOOKING UPDATE FAILED: ' . json_encode([
         'message' => $dbError->getMessage(),
         'code' => $dbError->getCode(),
@@ -220,7 +233,20 @@ $result = DB::transaction(function () use (
     if ($booking->status !== 'pending') {
         return 'status_not_pending';
     }
-   
+
+    try {
+    DB::select('SELECT 1 AS diagnostic_check');
+
+    error_log('MIDTRANS DB CHECK: TRANSACTION HEALTHY');
+
+} catch (\Throwable $dbError) {
+    error_log('MIDTRANS DB CHECK FAILED: ' . json_encode([
+        'message' => $dbError->getMessage(),
+        'code' => $dbError->getCode(),
+    ]));
+
+    throw $dbError;
+    }
 
     // Simpan status booking dan informasi pembayaran
     $booking->update([
