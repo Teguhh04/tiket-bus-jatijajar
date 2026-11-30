@@ -40,6 +40,7 @@ public function notification()
         $grossAmount = $notification->gross_amount ?? null;
         $signatureKey = $notification->signature_key ?? null;
         $transactionId = $notification->transaction_id ?? null;
+        $paymentType = $notification->payment_type ?? null;
 
         $signatureSecretKey = trim(config('services.midtrans.signature_key') ?? '');
 
@@ -102,7 +103,8 @@ public function notification()
 $result = DB::transaction(function () use (
     $orderId,
     $grossAmount,
-    $transactionId
+    $transactionId,
+    $paymentType
 ) {
     $booking = Booking::where('ticket_code', $orderId)
         ->lockForUpdate()
@@ -133,6 +135,7 @@ $result = DB::transaction(function () use (
             'paid_at' => $booking->paid_at ?? now(),
             'midtrans_transaction_id' =>
                 $booking->midtrans_transaction_id ?? $transactionId,
+            'payment_method' => $paymentType ?: ($booking->payment_method ?? 'Midtrans'),
         ]);
 
         return 'already_paid';
@@ -145,9 +148,18 @@ $result = DB::transaction(function () use (
             'paid_at' => $booking->paid_at ?? now(),
             'midtrans_transaction_id' =>
                 $booking->midtrans_transaction_id ?? $transactionId,
-    ]);
+            'payment_method' => $paymentType ?: ($booking->payment_method ?? 'Midtrans'),
+        ]);
 
-            return 'paid_booking_cancelled';
+        // Paid-after-cancel must not issue a ticket automatically.
+        // Admin must verify seat availability and arrange refund/rebooking.
+        error_log('MIDTRANS PAID AFTER BOOKING CANCELLED: ' . json_encode([
+            'order_id' => $booking->ticket_code,
+            'transaction_id' => $transactionId,
+            'amount' => $grossAmount,
+        ]));
+
+        return 'paid_booking_cancelled';
     }
 
     // Status selain pending tidak boleh diproses
@@ -162,6 +174,7 @@ $result = DB::transaction(function () use (
         'payment_status' => 'paid',
         'paid_at' => now(),
         'midtrans_transaction_id' => $transactionId,
+        'payment_method' => $paymentType ?: ($booking->payment_method ?? 'Midtrans'),
     ]);
 
     return 'processed';
@@ -187,23 +200,34 @@ $result = DB::transaction(function () use (
         ], 200);
 
     } catch (\Throwable $e) {
-        error_log('MIDTRANS NOTIFICATION ERROR: ' . json_encode([
-            'message' => $e->getMessage(),
-            'file' => $e->getFile(),
-            'line' => $e->getLine(),
-        ]));
 
-        report($e);
+    $previous = $e->getPrevious();
 
-        return response()->json([
-            'message' => 'Notification failed'
-        ], 500);
-    }
+    error_log('MIDTRANS CALLBACK ERROR: ' . json_encode([
+        'message' => $e->getMessage(),
+        'code' => $e->getCode(),
+        'previous_message' => $previous
+            ? $previous->getMessage()
+            : null,
+        'previous_code' => $previous
+            ? $previous->getCode()
+            : null,
+        'file' => $e->getFile(),
+        'line' => $e->getLine(),
+    ]));
+
+    report($e);
+
+    return response()->json([
+        'message' => 'Notification failed',
+        'error' => config('app.debug')
+            ? $e->getMessage()
+            : 'Internal server error',
+    ], 500);
 }
 
 
-    
-public function checkout($booking_id)
+  }  public function checkout($booking_id) {
 {
     $booking = Booking::with('passengers')
         ->where('ticket_code', $booking_id)
@@ -227,7 +251,7 @@ public function checkout($booking_id)
     }
 
     // Periksa status Midtrans jika booking melewati 30 menit
-    if ($booking->created_at->addMinutes(30)->isPast()) {
+    if ($booking->created_at->copy()->addMinutes(30)->isPast()) {
         try {
             $this->configureMidtrans();
 
@@ -381,6 +405,11 @@ public function checkout($booking_id)
     try {
         $snap = Snap::createTransaction($params);
 
+        Booking::whereKey($booking->id)
+            ->where('status', 'pending')
+            ->whereNull('payment_method')
+            ->update(['payment_method' => 'Midtrans']);
+
         return redirect()->away($snap->redirect_url);
 
     } catch (\Throwable $e) {
@@ -402,7 +431,7 @@ public function checkout($booking_id)
 }
 
 
-private function amountToMinorUnits($amount): ?int
+} private function amountToMinorUnits($amount): ?int 
 {
     if (!is_string($amount) && !is_numeric($amount)) {
         return null;

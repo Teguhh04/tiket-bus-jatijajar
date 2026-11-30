@@ -95,40 +95,54 @@ class TicketController extends Controller
             'passengers.*.gender.required' => 'Jenis kelamin wajib dipilih.',
         ]);
 
-        $trip = Trip::findOrFail($id);
         $passengerData = $request->input('passengers');
         $count = count($passengerData);
 
-        // Pastikan kursi masih tersedia
-        if ($trip->available_seats < $count) {
-            return redirect()->back()->with('error', 'Maaf, kursi yang tersedia tidak mencukupi. Silakan pilih kursi lain.');
-        }
+        // Biaya admin ditetapkan Rp5.000 per booking (sesuai default DB).
+        $adminFee = 5000;
 
-        $booking = Booking::create([
-            'ticket_code'       => 'BK-' . strtoupper(Str::random(8)),
-            'trip_id'           => $id,
-            'user_id'           => Auth::id(),
-            'total_passengers'  => $count,
-            'ticket_price'      => $trip->price,
-            'admin_fee'         => 0,
-            'total_amount'      => ($trip->price * $count),
-            'status'            => 'pending',
-            'payment_status' => 'pending',
-        ]);
+        // Lock jadwal agar dua request bersamaan tidak menjual kursi melebihi kapasitas.
+        $booking = DB::transaction(function () use ($id, $passengerData, $count, $adminFee) {
+            $trip = Trip::whereKey($id)->lockForUpdate()->firstOrFail();
 
-        foreach ($passengerData as $index => $data) {
-            Passenger::create([
-                'booking_id'  => $booking->id,
-                'name'        => $data['name'],
-                'phone'       => $data['phone'],
-                'nik'         => $data['nik'],
-                'gender'      => $data['gender'],
-                'seat_number' => $data['seat_number'] ?? ('Kursi ' . $index),
+            if ($trip->available_seats < $count) {
+                return null;
+            }
+
+            $booking = Booking::create([
+                'ticket_code'       => 'BK-' . strtoupper(Str::random(8)),
+                'trip_id'           => $trip->id,
+                'user_id'           => Auth::id(),
+                'total_passengers'  => $count,
+                'ticket_price'      => $trip->price,
+                'admin_fee'         => $adminFee,
+                'total_amount'      => ($trip->price * $count) + $adminFee,
+                'status'            => 'pending',
+                'payment_status'    => 'pending',
             ]);
-        }
 
-        // Kurangi jumlah kursi tersedia
-        $trip->decrement('available_seats', $count);
+            foreach ($passengerData as $index => $data) {
+                Passenger::create([
+                    'booking_id'  => $booking->id,
+                    'name'        => $data['name'],
+                    'phone'       => $data['phone'],
+                    'nik'         => $data['nik'],
+                    'gender'      => $data['gender'],
+                    'seat_number' => $data['seat_number'] ?? ('Kursi ' . ($index + 1)),
+                ]);
+            }
+
+            $trip->decrement('available_seats', $count);
+
+            return $booking;
+        });
+
+        if (!$booking) {
+            return redirect()->back()->with(
+                'error',
+                'Maaf, kursi yang tersedia tidak mencukupi. Silakan pilih kursi lain.'
+            );
+        }
 
         return redirect()->route('ticket.payment', ['booking_id' => $booking->ticket_code]);
     }
@@ -151,7 +165,7 @@ class TicketController extends Controller
 
     if (
         $booking->status === 'pending' &&
-        $booking->created_at->addMinutes(30)->isPast()
+        $booking->created_at->copy()->addMinutes(30)->isPast()
     ) {
         $paymentStatus = $this->checkMidtransPaymentStatus($booking);
 
@@ -162,7 +176,12 @@ class TicketController extends Controller
                     ->first();
 
                 if ($lockedBooking && $lockedBooking->status === 'pending') {
-                    $lockedBooking->update(['status' => 'lunas']);
+                    $lockedBooking->update([
+                        'status' => 'lunas',
+                        'payment_status' => 'paid',
+                        'paid_at' => $lockedBooking->paid_at ?? now(),
+                        'payment_method' => $lockedBooking->payment_method ?? 'Midtrans',
+                    ]);
                 }
             });
 
@@ -382,6 +401,7 @@ class TicketController extends Controller
                             'status' => 'lunas',
                             'payment_status' => 'paid',
                             'paid_at' => $lockedBooking->paid_at ?? now(),
+                            'payment_method' => $lockedBooking->payment_method ?? 'Midtrans',
                         ]);
                     }
                 });
@@ -530,6 +550,7 @@ private function amountToMinorUnits($amount): ?int
 
     $parts = explode('.', $amount, 2);
 
+    
     return ((int) $parts[0] * 100)
         + (int) str_pad($parts[1] ?? '', 2, '0');
 }
@@ -545,7 +566,7 @@ private function cancelExpiredBooking(Booking $booking): void
         if (
             !$lockedBooking ||
             $lockedBooking->status !== 'pending' ||
-            !$lockedBooking->created_at->addMinutes(30)->isPast()
+            !$lockedBooking->created_at->copy()->addMinutes(30)->isPast()
         ) {
             return;
         }
