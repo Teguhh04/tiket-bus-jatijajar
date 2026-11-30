@@ -158,13 +158,29 @@ $result = DB::transaction(function () use (
 
     // Booking dibatalkan: catat pembayaran tanpa mengaktifkan tiket kembali
     if ($booking->status === 'dibatalkan') {
-        $booking->update([
-            'payment_status' => 'paid',
-            'paid_at' => $booking->paid_at ?? now(),
-            'midtrans_transaction_id' =>
-                $booking->midtrans_transaction_id ?? $transactionId,
-            'payment_method' => $paymentType ?: ($booking->payment_method ?? 'Midtrans'),
-        ]);
+    
+    try {
+    $booking->update([
+        'payment_status' => 'paid',
+        'paid_at' => $booking->paid_at ?? now(),
+        'midtrans_transaction_id' =>
+            $booking->midtrans_transaction_id ?? $transactionId,
+        'payment_method' => $paymentType ?: ($booking->payment_method ?? 'Midtrans'),
+    ]);
+} catch (\Throwable $dbError) {
+    error_log('MIDTRANS CANCELLED BOOKING UPDATE FAILED: ' . json_encode([
+        'message' => $dbError->getMessage(),
+        'code' => $dbError->getCode(),
+        'previous' => $dbError->getPrevious()
+            ? $dbError->getPrevious()->getMessage()
+            : null,
+        'order_id' => $orderId,
+        'booking_id' => $booking->id,
+        'booking_status' => $booking->status,
+    ]));
+
+    throw $dbError;
+}
 
         // Paid-after-cancel must not issue a ticket automatically.
         // Admin must verify seat availability and arrange refund/rebooking.
