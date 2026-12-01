@@ -121,6 +121,19 @@ $result = DB::transaction(function () use (
 
     error_log('MIDTRANS BOOKING QUERY SUCCESS');
 
+    // DIAGNOSTIC: cek kondisi transaksi tepat setelah query booking
+    try {
+        DB::select('SELECT 1 AS diagnostic_check');
+        error_log('MIDTRANS DB CHECK AFTER BOOKING: SUCCESS');
+    }   catch (\Throwable $dbError) {
+        error_log(
+            'MIDTRANS DB CHECK AFTER BOOKING FAILED: ' .
+        $dbError->getMessage()
+    );
+
+        throw $dbError;
+    }
+
 } catch (\Illuminate\Database\QueryException $e) {
     error_log('MIDTRANS BOOKING QUERY FAILED: ' . json_encode([
         'message' => $e->getMessage(),
