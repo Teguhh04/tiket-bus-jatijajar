@@ -108,7 +108,16 @@ public function notification()
 );
 
 error_log('MIDTRANS TX BEFORE: level=' . DB::connection('pgsql')->transactionLevel());
-       
+    error_log('MIDTRANS PDO BEFORE: ' . json_encode([
+    'in_transaction' => DB::connection('pgsql')->getPdo()->inTransaction(),
+]));
+
+try {
+    DB::select('SELECT 1 AS outside_transaction_check');
+    error_log('MIDTRANS DB CHECK OUTSIDE: SUCCESS');
+} catch (\Throwable $e) {
+    error_log('MIDTRANS DB CHECK OUTSIDE FAILED: ' . $e->getMessage());
+}
 $result = DB::transaction(function () use (
     $orderId,
     $grossAmount,
