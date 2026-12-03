@@ -125,6 +125,13 @@ $result = DB::transaction(function () use (
 
     error_log('MIDTRANS BOOKING QUERY SUCCESS');
 
+    error_log('MIDTRANS CONNECTION CHECK: ' . json_encode([
+    'transaction_connection' => DB::connection()->getName(),
+    'booking_connection' => $booking->getConnection()->getName(),
+    'same_pdo' => spl_object_id(DB::connection()->getPdo()) ===
+        spl_object_id($booking->getConnection()->getPdo()),
+]));
+
     // DIAGNOSTIC: cek kondisi transaksi tepat setelah query booking
     try {
         DB::select('SELECT 1 AS diagnostic_check');
