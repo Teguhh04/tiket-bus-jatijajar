@@ -132,7 +132,19 @@ $result = DB::transaction(function () use (
         ->lockForUpdate()
         ->first();
 
-    error_log('MIDTRANS BOOKING QUERY SUCCESS');
+    error_log('MIDTRANS BOOKING RESULT: ' . json_encode([
+        'found' => (bool) $booking,
+        'id' => $booking?->id,
+        'ticket_code' => $booking?->ticket_code,
+    ]));
+} catch (\Throwable $e) {
+    error_log('MIDTRANS FIRST SQL ERROR: ' . json_encode([
+        'message' => $e->getMessage(),
+        'code' => $e->getCode(),
+        'previous' => $e->getPrevious()?->getMessage(),
+    ]));
+    throw $e;
+}
 
     error_log('MIDTRANS CONNECTION CHECK: ' . json_encode([
     'transaction_connection' => DB::connection()->getName(),
@@ -154,7 +166,7 @@ $result = DB::transaction(function () use (
         throw $dbError;
     }
 
-} catch (\Illuminate\Database\QueryException $e) {
+    catch (\Illuminate\Database\QueryException $e) {
     error_log('MIDTRANS BOOKING QUERY FAILED: ' . json_encode([
         'message' => $e->getMessage(),
         'sql' => $e->getSql(),
