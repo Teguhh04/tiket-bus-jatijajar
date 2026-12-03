@@ -107,6 +107,7 @@ public function notification()
     }
 );
 
+error_log('MIDTRANS TX BEFORE: level=' . DB::connection('pgsql')->transactionLevel());
        
 $result = DB::transaction(function () use (
     $orderId,
@@ -114,6 +115,9 @@ $result = DB::transaction(function () use (
     $transactionId,
     $paymentType
 ) {
+
+    error_log('MIDTRANS TX INSIDE: level=' . DB::connection('pgsql')->transactionLevel());
+
     try {
     $booking = Booking::where('ticket_code', $orderId)
         ->lockForUpdate()
@@ -404,7 +408,20 @@ catch (\Throwable $dbError) {
 ) {
         $transactionId = $transaction->transaction_id ?? null;
 
+        $connection = DB::connection('pgsql');
+
+            error_log(
+                'MIDTRANS TX BEFORE: level=' .
+         $connection->transactionLevel()
+        );
+
         DB::transaction(function () use ($booking, $transactionId) {
+
+            error_log(
+                'MIDTRANS TX INSIDE: level=' .
+        DB::connection('pgsql')->transactionLevel()
+        );
+
          $lockedBooking = Booking::where('id', $booking->id)
             ->lockForUpdate()
             ->first();
